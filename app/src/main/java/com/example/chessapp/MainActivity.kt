@@ -4,783 +4,481 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.unit.dp
 
+// ── Palette ─────────────────────────────────────────────────────────────────
+private val LightSquare   = Color(0xFFF0D9B5)
+private val DarkSquare    = Color(0xFFB58863)
+private val SelectedTint  = Color(0xFF7FC97F)
+private val CheckTint     = Color(0xCCFF4444)
+private val LastMoveLight = Color(0xFFCDD16F)
+private val LastMoveDark  = Color(0xFFAAA23A)
+private val AppBg         = Color(0xFF312E2B)
+private val PanelBg       = Color(0xFF272522)
+private val TextPrimary   = Color(0xFFBABABA)
+private val AccentGold    = Color(0xFFDAA520)
 
-
+// ── Entry point ──────────────────────────────────────────────────────────────
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            val board = remember { mutableStateOf(initialBoard()) }
-            var selectedSquare by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-            var isWhiteTurn by remember { mutableStateOf(true) }
-
-            // Check/Checkmate flags
-            var whiteInCheck by remember { mutableStateOf(false) }
-            var blackInCheck by remember { mutableStateOf(false) }
-            var whiteCheckmate by remember { mutableStateOf(false) }
-            var blackCheckmate by remember { mutableStateOf(false) }
-
-            ChessAppUI(
-                board = board.value,
-                onSquareClick = { row, col ->
-                    val piece = board.value[row][col]
-
-                    if (selectedSquare == null) {
-                        // First click = select a piece
-                        if (piece != null) {
-                            // Only allow correct turn
-                            val isWhitePiece = piece in listOf("♙", "♖", "♘", "♗", "♕", "♔")
-                            if (isWhiteTurn && isWhitePiece || !isWhiteTurn && !isWhitePiece) {
-                                selectedSquare = row to col
-                            }
-                        }
-                    } else {
-                        // Second click = attempt to move
-                        val (fromRow, fromCol) = selectedSquare!!
-                        val selectedPiece = board.value[fromRow][fromCol]
-
-                        if (selectedPiece != null) {
-                            val isValid = isValidMove(
-                                selectedPiece, fromRow, fromCol, row, col, board.value
-                            )
-
-                            if (isValid) {
-                                val newBoard = board.value.map { it.copyOf() }.toTypedArray()
-                                newBoard[row][col] = selectedPiece
-                                newBoard[fromRow][fromCol] = null
-
-                                // ✅ Pawn promotion
-                                if (selectedPiece == "♙" && row == 0) newBoard[row][col] = "♕"
-                                if (selectedPiece == "♟" && row == 7) newBoard[row][col] = "♛"
-
-                                // Update board + turn
-                                board.value = newBoard
-                                isWhiteTurn = !isWhiteTurn
-                            }
-                        }
-                        selectedSquare = null
-                    }
-                },
-                whiteInCheck = whiteInCheck,
-                blackInCheck = blackInCheck,
-                onRestart = {
-                    board.value = initialBoard()
-                    selectedSquare = null
-                    isWhiteTurn = true
-                    whiteInCheck = false
-                    blackInCheck = false
-                }
-            )
-        }
+        setContent { ChessGameScreen() }
     }
 }
 
-
+// ── Root screen ──────────────────────────────────────────────────────────────
 @Composable
-fun ChessAppUI(
-    board: Array<Array<String?>>,
-    onSquareClick: (row: Int, col: Int) -> Unit,
-    whiteInCheck: Boolean,
-    blackInCheck: Boolean,
-    onRestart: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFFFAFAFA))
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Title
-        Text(
-            text = "♟ Chess Game",
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.Black,
-            modifier = Modifier.padding(bottom = 16.dp)
-        )
-
-        // ✅ Chessboard UI
-        ChessBoardUI(board = board, onSquareClick = onSquareClick)
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // ✅ Game Status
-        if (whiteInCheck) {
-            Text("⚠ White is in Check!", color = Color.Red, fontSize = 18.sp)
-        } else if (blackInCheck) {
-            Text("⚠ Black is in Check!", color = Color.Red, fontSize = 18.sp)
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // ✅ Restart button
-        Button(
-            onClick = { onRestart() },
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(0.6f)
-        ) {
-            Text("Restart Game")
-        }
-    }
-}
-
-
-@Composable
-fun ChessBoardUI(board: Array<Array<String?>>, onSquareClick: (Int, Int) -> Unit) {
-    // Make the board size based on available space so it always fits the screen
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()         // try to use full width
-            .padding(4.dp)         // optional small padding
-    ) {
-        // maxWidth and maxHeight are Dp values available inside BoxWithConstraints
-        val boardSize = if (maxWidth < maxHeight) maxWidth else maxHeight
-        val squareSize = boardSize / 8f
-
-        // Center the board horizontally
-        Column(modifier = Modifier
-            .width(boardSize)
-            .height(boardSize)
-            .align(Alignment.Center)
-        ) {
-            for (row in 0..7) {
-                Row {
-                    for (col in 0..7) {
-                        val piece = board[row][col]
-                        val isLightSquare = (row + col) % 2 == 0
-                        val squareColor = if (isLightSquare) Color(0xFFFFEB3B) else Color(0xFF779556)
-
-                        Box(
-                            modifier = Modifier
-                                .size(squareSize)                        // same size for every square
-                                .background(squareColor)
-                                .clickable { onSquareClick(row, col) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (piece != null) {
-                                Text(
-                                    text = piece,
-                                    fontSize = (squareSize.value * 0.45).sp, // scale font with square
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-
-
-fun initialBoard(): Array<Array<String?>> {
-    return arrayOf(
-        arrayOf("♜","♞","♝","♛","♚","♝","♞","♜"),
-        arrayOf("♟","♟","♟","♟","♟","♟","♟","♟"),
-        arrayOfNulls(8),
-        arrayOfNulls(8),
-        arrayOfNulls(8),
-        arrayOfNulls(8),
-        arrayOf("♙","♙","♙","♙","♙","♙","♙","♙"),
-        arrayOf("♖","♘","♗","♕","♔","♗","♘","♖")
-    )
-}
-
-
-
-
-
-fun isCastlingMove(
-    piece: String,
-    fromRow: Int, fromCol: Int,
-    toRow: Int, toCol: Int,
-    board: Array<Array<String?>>
-): Boolean {
-    // Only king can castle
-    if (piece != "♔" && piece != "♚") return false
-
-    // Must stay in same row
-    if (fromRow != toRow) return false
-
-    // King must move exactly 2 squares horizontally
-    if (kotlin.math.abs(toCol - fromCol) != 2) return false
-
-    return true
-}
-
-
-//commit after every new funcitionlity addition
-fun isValidMove(
-    piece: String,
-    startRow: Int,
-    startCol: Int,
-    endRow: Int,
-    endCol: Int,
-    board: Array<Array<String?>>
-): Boolean {
-    return when (piece) {
-        "♙", "♟" -> isValidPawnMove(piece, startRow, startCol, endRow, endCol, board)
-       "♘", "♞" -> isValidKnightMove(piece, startRow, startCol, endRow, endCol, board)
-       "♖", "♜" -> isValidRookMove(piece, startRow, startCol, endRow, endCol, board)
-       "♗", "♝" -> isValidBishopMove(piece, startRow, startCol, endRow, endCol, board)
-       "♕", "♛" -> isValidQueenMove(piece, startRow, startCol, endRow, endCol, board)
-        "♔", "♚" -> isValidKingMove(piece, startRow, startCol, endRow, endCol, board)
-        else -> false
-    }
-}
-
-
-
-fun isValidPawnMove(
-    piece: String,                      // current pawn (♙ = white, ♟ = black)
-    fromRow: Int, fromCol: Int,         // where pawn is right now
-    toRow: Int, toCol: Int,             // where user wants to move pawn
-    board: Array<Array<String?>>        // chessboard state
-): Boolean {
-
-    // STEP 1: decide which way pawn moves
-    // White pawns (♙) move UP (row -1), black pawns (♟) move DOWN (row +1)
-    val direction = if (piece == "♙") -1 else 1
-
-    // STEP 2: single forward move
-    // Same column, one step forward, and destination is empty
-    if (fromCol == toCol &&
-        toRow == fromRow + direction &&
-        board[toRow][toCol] == null
-    ) {
-        return true
-    }
-
-    // STEP 3: double forward move (only at starting row)
-    // White starts at row 6, black starts at row 1
-    // Move two steps if both squares in front are empty
-    if (fromCol == toCol &&
-        ((piece == "♙" && fromRow == 6) || (piece == "♟" && fromRow == 1)) &&
-        toRow == fromRow + 2 * direction &&
-        board[fromRow + direction][toCol] == null &&   // square just in front must be empty
-        board[toRow][toCol] == null                    // destination must also be empty
-    ) {
-        return true
-    }
-
-    // STEP 4: diagonal capture
-    // Move 1 square diagonally forward AND destination must contain opponent piece
-    if (kotlin.math.abs(toCol - fromCol) == 1 &&       // column difference = 1
-        toRow == fromRow + direction &&               // row difference = 1 step forward
-        board[toRow][toCol] != null                   // must capture something
-    ) {
-        return true
-    }
-
-    // STEP 5: none of the above → invalid move
-    return false
-}
-
-
-
-// ✅ Rook (straight lines only)
-fun isValidRookMove(
-    piece: String,
-    fromRow: Int, fromCol: Int,
-    toRow: Int, toCol: Int,
-    board: Array<Array<String?>>
-): Boolean {
-    // ❌ If not same row or same col → invalid
-    if (fromRow != toRow && fromCol != toCol) return false
-
-    // ✅ Moving horizontally
-    if (fromRow == toRow) {
-        var c = fromCol + if (toCol > fromCol) 1 else -1
-        while (c != toCol) {
-            if (board[fromRow][c] != null) return false // blocked
-            c += if (toCol > fromCol) 1 else -1
-        }
-    }
-
-    // ✅ Moving vertically
-    if (fromCol == toCol) {
-        var r = fromRow + if (toRow > fromRow) 1 else -1
-        while (r != toRow) {
-            if (board[r][fromCol] != null) return false // blocked
-            r += if (toRow > fromRow) 1 else -1
-        }
-    }
-
-    // ✅ Capture check
-    val targetPiece = board[toRow][toCol]
-    if (targetPiece != null) {
-        val isWhite = piece in listOf("♙","♖","♘","♗","♕","♔")
-        val isTargetWhite = targetPiece in listOf("♙","♖","♘","♗","♕","♔")
-        if (isWhite == isTargetWhite) return false // cannot capture own piece
-    }
-
-    return true
-}
-
-
-
-
-
-// ✅ Knight (L-shape move)
-fun isValidKnightMove(
-    piece: String,                      // which knight is moving (♘ = white, ♞ = black)
-    fromRow: Int, fromCol: Int,         // current position of the knight
-    toRow: Int, toCol: Int,             // destination square
-    board: Array<Array<String?>>        // current chessboard state
-): Boolean {
-    // STEP 1: calculate row and column difference
-    val rowDiff = kotlin.math.abs(toRow - fromRow)// checking absolute value
-    val colDiff = kotlin.math.abs(toCol - fromCol)
-
-    // STEP 2: Knight must move in an "L" shape:
-    //   → either 2 steps in one direction and 1 in the other
-    //   → valid combos: (row=2, col=1) OR (row=1, col=2)
-    if (!((rowDiff == 2 && colDiff == 1) || (rowDiff == 1 && colDiff == 2))) {
-        return false
-    }
-
-    // STEP 3: Check if destination square has a piece
-    val targetPiece = board[toRow][toCol]
-
-    if (targetPiece != null) {
-        // Identify piece colors
-        val isWhite = piece in listOf("♙","♖","♘","♗","♕","♔")      // current knight color
-        val isTargetWhite = targetPiece in listOf("♙","♖","♘","♗","♕","♔") // target piece color
-
-        // ❌ Cannot capture your own piece
-        if (isWhite == isTargetWhite) return false
-    }
-
-    // STEP 4: If it passed all checks → valid move
-    return true
-}
-
-
-
-// ✅ Bishop (moves diagonally any distance, no jumping)
-fun isValidBishopMove(
-    piece: String,                      // which bishop is moving (♗ = white, ♝ = black)
-    fromRow: Int, fromCol: Int,         // current position
-    toRow: Int, toCol: Int,             // destination
-    board: Array<Array<String?>>
-): Boolean {
-    // STEP 1: must move diagonally → |Δrow| == |Δcol| and must actually move
-    val rowDiff = kotlin.math.abs(toRow - fromRow)
-    val colDiff = kotlin.math.abs(toCol - fromCol)
-    if (rowDiff == 0 || rowDiff != colDiff) return false
-
-    // STEP 2: figure out the direction to walk (one step at a time)
-    val rowStep = if (toRow > fromRow) 1 else -1
-    val colStep = if (toCol > fromCol) 1 else -1
-
-    // STEP 3: walk along the diagonal path and ensure all intermediate squares are empty
-    var r = fromRow + rowStep
-    var c = fromCol + colStep
-    while (r != toRow && c != toCol) {
-        if (board[r][c] != null) return false // blocked by any piece
-        r += rowStep
-        c += colStep
-    }
-
-    // STEP 4: target square must be empty or contain opponent’s piece (not same color)
-    val targetPiece = board[toRow][toCol]
-    if (targetPiece != null) {
-        val isWhite = piece in listOf("♙","♖","♘","♗","♕","♔")
-        val isTargetWhite = targetPiece in listOf("♙","♖","♘","♗","♕","♔")
-        if (isWhite == isTargetWhite) return false // cannot capture your own piece
-    }
-
-    // ✅ All checks passed
-    return true
-}
-
-
-
-
-
-// ✅ Queen (combination of rook + bishop)
-fun isValidQueenMove(
-    piece: String,
-    fromRow: Int, fromCol: Int,
-    toRow: Int, toCol: Int,
-    board: Array<Array<String?>>
-): Boolean {
-    // 👉 Queen is valid if EITHER rook rules OR bishop rules work
-    return isValidRookMove(piece, fromRow, fromCol, toRow, toCol, board) ||
-            isValidBishopMove(piece, fromRow, fromCol, toRow, toCol, board)
-}
-
-
-
-
-
-// ✅ King (♔, ♚)
-// Can move only 1 square in any direction
-fun isValidKingMove(
-    piece: String,
-    fromRow: Int, fromCol: Int,
-    toRow: Int, toCol: Int,
-    board: Array<Array<String?>>
-): Boolean {
-    val rowDiff = kotlin.math.abs(toRow - fromRow)
-    val colDiff = kotlin.math.abs(toCol - fromCol)
-
-    // ✅ Rule 1: King moves only 1 step in any direction
-    if (rowDiff <= 1 && colDiff <= 1) {
-        val targetPiece = board[toRow][toCol]
-
-        if (targetPiece != null) {
-            // Check colors (white pieces vs black pieces)
-            val isWhite = piece in listOf("♙","♖","♘","♗","♕","♔")
-            val isTargetWhite = targetPiece in listOf("♙","♖","♘","♗","♕","♔")
-
-            // ❌ Cannot capture own piece
-            if (isWhite == isTargetWhite) return false
-        }
-        return true // ✅ Valid king move
-    }
-
-    return false // ❌ More than 1 step = invalid
-}
-
-
-
-// ✅ Returns true if the current player is in checkmate
-fun isCheckmate(isWhiteTurn: Boolean, board: Array<Array<String?>>): Boolean {
-
-    // STEP 1: Check if the king is currently in check
-    if (!isKingInCheck(isWhiteTurn, board)) return false // not in check → cannot be checkmate
-
-    // STEP 2: Loop through all squares to find current player's pieces
-    for (row in 0 until 8) {
-        for (col in 0 until 8) {
-            val piece = board[row][col] ?: continue // skip empty squares
-
-            val isWhitePiece = piece in listOf("♙","♖","♘","♗","♕","♔")
-            if (isWhitePiece != isWhiteTurn) continue // skip opponent's pieces
-
-            // STEP 3: Try moving this piece to every other square on the board
-            for (targetRow in 0 until 8) {
-                for (targetCol in 0 until 8) {
-                    if (row == targetRow && col == targetCol) continue // cannot move to same square
-                    if (!isValidMove(piece, row, col, targetRow, targetCol, board)) continue // skip invalid moves
-
-                    // STEP 4: Simulate the move on a temporary board
-                    val newBoard = board.map { it.copyOf() }.toTypedArray()
-                    newBoard[targetRow][targetCol] = piece   // move the piece
-                    newBoard[row][col] = null                 // empty the original square
-
-                    // STEP 5: If king is safe after this move → not checkmate
-                    if (!isKingInCheck(isWhiteTurn, newBoard)) {
-                        return false
-                    }
-                }
-            }
-        }
-    }
-
-    // STEP 6: No valid move can save the king → checkmate!
-    return true
-}
-
-
-// ✅ Returns true if the king of the given color is in check
-fun isKingInCheck(
-    isWhiteKing: Boolean,                // true = white king, false = black king
-    board: Array<Array<String?>>         // current board state
-): Boolean {
-    // STEP 1: Find the king’s position
-    var kingRow = -1
-    var kingCol = -1
-    val kingSymbol = if (isWhiteKing) "♔" else "♚"
-
-    for (r in 0 until 8) {
-        for (c in 0 until 8) {
-            if (board[r][c] == kingSymbol) {
-                kingRow = r
-                kingCol = c
-                break
-            }
-        }
-        if (kingRow != -1) break
-    }
-
-    // Safety check
-    if (kingRow == -1) return false // king not found? Should not happen
-
-    // STEP 2: Loop through all opponent pieces
-    for (r in 0 until 8) {
-        for (c in 0 until 8) {
-            val piece = board[r][c] ?: continue
-
-            val isWhitePiece = piece in listOf("♙","♖","♘","♗","♕","♔")
-            if (isWhitePiece == isWhiteKing) continue // skip own pieces
-
-            // STEP 3: If opponent piece can move to king → king is in check
-            if (isValidMove(piece, r, c, kingRow, kingCol, board)) {
-                return true
-            }
-        }
-    }
-
-    // No threats found
-    return false
-}
-
-
-
-
-
-
-
-// 👇 One chess piece (symbol text inside box)
-@Composable
-fun Piece(symbol: String) {
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-        Text(text = symbol, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-
-
-
-// 👇 One chess square (color + optional piece + click handling)
-@Composable
-fun Square(
-    isWhite: Boolean,
-    piece: String?,
-    row: Int,
-    col: Int,
-    isSelected: Boolean, // 👈 new parameter
-    onClick: (row: Int, col: Int) -> Unit
-) {
-    val bgColor = when {
-        isSelected -> Color(0xFF4CAF50) // 👈 green highlight
-        isWhite -> Color(0xFFF0D9B5)    // light square
-        else -> Color(0xFFB58863)       // dark square
-    }
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .background(bgColor) //  👈 Use bgcolor Here
-            .clickable { onClick(row, col) }, // 👈 call onClick when tapped
-        contentAlignment = Alignment.Center
-    ) {
-        if (piece != null) Piece(piece)
-    }
-} // square fun end
-
-
-
-
-
-
-// 👇 Full chessboard with tap–to–move logic
-@Composable
-fun ChessBoard() {
-    // Initial board setup
-    val board = remember {
-        mutableStateOf<Array<Array<String?>>>(
-            arrayOf(
-                arrayOf("♜","♞","♝","♛","♚","♝","♞","♜"),
-                arrayOf("♟","♟","♟","♟","♟","♟","♟","♟"),
-                arrayOf<String?>(null, null, null, null, null, null, null, null),
-                arrayOf<String?>(null, null, null, null, null, null, null, null),
-                arrayOf<String?>(null, null, null, null, null, null, null, null),
-                arrayOf<String?>(null, null, null, null, null, null, null, null),
-                arrayOf("♙","♙","♙","♙","♙","♙","♙","♙"),
-                arrayOf("♖","♘","♗","♕","♔","♗","♘","♖"),
-            )
-        )
-    }
-
-    // Track selected square
-    var selectedSquare by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-
-    // Track whose turn it is → White starts
-    var isWhiteTurn by remember { mutableStateOf(true) }
-
-    // Track king status
-    var whiteInCheck by remember { mutableStateOf(false) }
-    var blackInCheck by remember { mutableStateOf(false) }
+fun ChessGameScreen() {
+    var board          by remember { mutableStateOf(initialBoard()) }
+    var selected       by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var isWhiteTurn    by remember { mutableStateOf(true) }
+    var whiteInCheck   by remember { mutableStateOf(false) }
+    var blackInCheck   by remember { mutableStateOf(false) }
     var whiteCheckmate by remember { mutableStateOf(false) }
     var blackCheckmate by remember { mutableStateOf(false) }
+    var lastMove       by remember { mutableStateOf<Pair<Pair<Int,Int>, Pair<Int,Int>>?>(null) }
+    var capturedByWhite by remember { mutableStateOf(listOf<String>()) }
+    var capturedByBlack by remember { mutableStateOf(listOf<String>()) }
 
+    val validMoves = remember(selected, board) {
+        val sq = selected ?: return@remember emptySet<Pair<Int,Int>>()
+        val (r, c) = sq
+        val piece = board[r][c] ?: return@remember emptySet<Pair<Int,Int>>()
+        buildSet {
+            for (tr in 0..7) for (tc in 0..7)
+                if (isValidMove(piece, r, c, tr, tc, board)) add(tr to tc)
+        }
+    }
 
-    // Track if rooks and kings have moved
-    var whiteKingMoved by remember { mutableStateOf(false) }
-    var blackKingMoved by remember { mutableStateOf(false) }
-    var whiteRookLeftMoved by remember { mutableStateOf(false) }
-    var whiteRookRightMoved by remember { mutableStateOf(false) }
-    var blackRookLeftMoved by remember { mutableStateOf(false) }
-    var blackRookRightMoved by remember { mutableStateOf(false) }
+    fun restart() {
+        board = initialBoard(); selected = null; isWhiteTurn = true
+        whiteInCheck = false; blackInCheck = false
+        whiteCheckmate = false; blackCheckmate = false
+        lastMove = null; capturedByWhite = emptyList(); capturedByBlack = emptyList()
+    }
 
-    Column {
-        // Show messages
-        if (whiteInCheck) Text("White King in Check!", color = Color.Red, fontWeight = FontWeight.Bold)
-        if (blackInCheck) Text("Black King in Check!", color = Color.Red, fontWeight = FontWeight.Bold)
-        if (whiteCheckmate) Text("White King is Checkmate!", color = Color.Red, fontWeight = FontWeight.ExtraBold)
-        if (blackCheckmate) Text("Black King is Checkmate!", color = Color.Red, fontWeight = FontWeight.ExtraBold)
-// draw the board
-        for (row in 0 until 8) {
-            Row {
-                for (col in 0 until 8) {
-                    val isWhite = (row + col) % 2 == 0
-                    val piece = board.value[row][col]
+    fun handleClick(row: Int, col: Int) {
+        val piece = board[row][col]
+        val gameOver = whiteCheckmate || blackCheckmate
 
+        if (gameOver) return
 
-                    // Highlight king in red if in check
-                    val isKingInCheckSquare = when (piece) {
-                        "♔" -> whiteInCheck
-                        "♚" -> blackInCheck
-                        else -> false
+        if (selected == null) {
+            if (piece != null) {
+                val isWhitePiece = piece in listOf("♙","♖","♘","♗","♕","♔")
+                if (isWhiteTurn == isWhitePiece) selected = row to col
+            }
+            return
+        }
+
+        val (fr, fc) = selected!!
+        val movingPiece = board[fr][fc]
+
+        // Tap the same square → deselect
+        if (row == fr && col == fc) { selected = null; return }
+
+        // Tap another own piece → reselect
+        if (piece != null) {
+            val isWhitePiece = piece in listOf("♙","♖","♘","♗","♕","♔")
+            if (isWhiteTurn == isWhitePiece) { selected = row to col; return }
+        }
+
+        if (movingPiece != null && isValidMove(movingPiece, fr, fc, row, col, board)) {
+            val newBoard = board.map { it.copyOf() }.toTypedArray()
+            val captured = newBoard[row][col]
+            newBoard[row][col] = movingPiece
+            newBoard[fr][fc] = null
+
+            // Pawn promotion → auto-queen
+            if (movingPiece == "♙" && row == 0) newBoard[row][col] = "♕"
+            if (movingPiece == "♟" && row == 7) newBoard[row][col] = "♛"
+
+            board = newBoard
+            lastMove = (fr to fc) to (row to col)
+            if (captured != null) {
+                if (isWhiteTurn) capturedByWhite = capturedByWhite + captured
+                else capturedByBlack = capturedByBlack + captured
+            }
+            isWhiteTurn = !isWhiteTurn
+            whiteInCheck   = isKingInCheck(true, newBoard)
+            blackInCheck   = isKingInCheck(false, newBoard)
+            whiteCheckmate = isCheckmate(true, newBoard)
+            blackCheckmate = isCheckmate(false, newBoard)
+        }
+        selected = null
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().background(AppBg),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+
+        // ── App header ───────────────────────────────────────────────────────
+        Box(
+            Modifier.fillMaxWidth().background(PanelBg).padding(vertical = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("CHESS", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+                color = AccentGold, letterSpacing = 6.sp)
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // ── Black player bar ─────────────────────────────────────────────────
+        PlayerBar(
+            label     = "Black",
+            captured  = capturedByWhite,
+            isActive  = !isWhiteTurn && !whiteCheckmate && !blackCheckmate,
+            inCheck   = blackInCheck,
+            isWhite   = false
+        )
+
+        Spacer(Modifier.height(6.dp))
+
+        // ── Board ────────────────────────────────────────────────────────────
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            val coordWidth = 18.dp
+            val boardSize  = minOf(maxWidth - coordWidth, 500.dp)
+            val sqSize     = boardSize / 8f
+
+            Column(
+                modifier = Modifier.width(boardSize + coordWidth).align(Alignment.Center)
+            ) {
+                // Column labels (a–h)
+                Row(Modifier.padding(start = coordWidth)) {
+                    for (c in 0..7) {
+                        Box(Modifier.width(sqSize), contentAlignment = Alignment.Center) {
+                            Text(('a' + c).toString(),
+                                fontSize = (sqSize.value * 0.22f).sp,
+                                color = TextPrimary.copy(alpha = 0.65f),
+                                fontWeight = FontWeight.Medium)
+                        }
                     }
+                }
 
-                    Square(
-                        isWhite = isWhite,
-                        piece = board.value[row][col],
-                        row = row,
-                        col = col,
-                        isSelected = selectedSquare?.first == row && selectedSquare?.second == col
-                    ) { targetRow, targetCol ->
+                for (row in 0..7) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
 
-                        val piece = board.value[targetRow][targetCol]
-
-                        // ✅ Step 1: Selecting a piece
-                        if (selectedSquare == null && piece != null) {
-                            val isWhitePiece = piece in listOf("♙","♖","♘","♗","♕","♔")
-                            if ((isWhiteTurn && isWhitePiece) || (!isWhiteTurn && !isWhitePiece)) {
-                                selectedSquare = targetRow to targetCol
-                            }
+                        // Row label (8 … 1)
+                        Box(Modifier.width(coordWidth), contentAlignment = Alignment.Center) {
+                            Text((8 - row).toString(),
+                                fontSize = (sqSize.value * 0.22f).sp,
+                                color = TextPrimary.copy(alpha = 0.65f),
+                                fontWeight = FontWeight.Medium)
                         }
 
-                        // ✅ Step 2: Moving a piece
-                        else if (selectedSquare != null) {
-                            val (selectedRow, selectedCol) = selectedSquare!!
-                            val selectedPiece = board.value[selectedRow][selectedCol] // piece we move
-                            val targetPiece = board.value[targetRow][targetCol]       // piece at destination
+                        for (col in 0..7) {
+                            val piece      = board[row][col]
+                            val isLight    = (row + col) % 2 == 0
+                            val isSel      = selected == (row to col)
+                            val isValidDst = validMoves.contains(row to col)
+                            val isLastFrom = lastMove?.first  == (row to col)
+                            val isLastTo   = lastMove?.second == (row to col)
+                            val isCheckSq  = (piece == "♔" && whiteInCheck) ||
+                                             (piece == "♚" && blackInCheck)
 
-                            if (selectedPiece != null) {
-                                // ✅ Prevent capturing own piece
-                                val isWhiteSelected = selectedPiece in listOf("♙","♖","♘","♗","♕","♔")
-                                val isWhiteTarget = targetPiece in listOf("♙","♖","♘","♗","♕","♔")
-                                if (targetPiece != null && isWhiteSelected == isWhiteTarget) {
-                                    selectedSquare = null // ❌ same-color capture not allowed
-                                    return@Square
+                            val sqColor = when {
+                                isSel              -> SelectedTint
+                                isCheckSq          -> CheckTint
+                                isLastFrom || isLastTo -> if (isLight) LastMoveLight else LastMoveDark
+                                isLight            -> LightSquare
+                                else               -> DarkSquare
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(sqSize)
+                                    .background(sqColor)
+                                    .clickable { handleClick(row, col) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                // Valid-move indicator
+                                if (isValidDst && piece == null) {
+                                    Box(
+                                        Modifier
+                                            .size(sqSize * 0.32f)
+                                            .clip(CircleShape)
+                                            .background(Color(0x55000000))
+                                    )
+                                } else if (isValidDst) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .border(
+                                                width = (sqSize.value * 0.09f).dp,
+                                                color = Color(0x88000000),
+                                                shape = CircleShape
+                                            )
+                                    )
                                 }
 
-                                val isValid = isValidMove(selectedPiece, selectedRow, selectedCol, targetRow, targetCol, board.value)
-
-                                if (isValid) {
-                                    // Copy the current board to a new one
-                                    val newBoard = board.value.map { it.copyOf() }.toTypedArray()
-
-                                    // Save the selected piece before moving
-                                    val movingPiece = selectedPiece
-
-                                    // Move the piece
-                                    newBoard[targetRow][targetCol] = movingPiece
-                                    newBoard[selectedRow][selectedCol] = null
-
-                                    // 🏰 Handle Castling
-                                    if (isCastlingMove(movingPiece!!, selectedRow, selectedCol, targetRow, targetCol, board.value)) {
-                                        val newBoard = board.value.map { it.copyOf() }.toTypedArray()
-
-                                        if (movingPiece == "♔") { // White King
-                                            if (targetCol == 6 && !whiteKingMoved && !whiteRookRightMoved) {
-                                                // Short castling (e1 → g1 with rook h1 → f1)
-                                                newBoard[7][6] = "♔" // King moves
-                                                newBoard[7][5] = "♖" // Rook moves
-                                                newBoard[7][4] = null
-                                                newBoard[7][7] = null
-                                            } else if (targetCol == 2 && !whiteKingMoved && !whiteRookLeftMoved) {
-                                                // Long castling (e1 → c1 with rook a1 → d1)
-                                                newBoard[7][2] = "♔"
-                                                newBoard[7][3] = "♖"
-                                                newBoard[7][4] = null
-                                                newBoard[7][0] = null
-                                            }
-                                        } else if (movingPiece == "♚") { // Black King
-                                            if (targetCol == 6 && !blackKingMoved && !blackRookRightMoved) {
-                                                // Short castling (e8 → g8 with rook h8 → f8)
-                                                newBoard[0][6] = "♚"
-                                                newBoard[0][5] = "♜"
-                                                newBoard[0][4] = null
-                                                newBoard[0][7] = null
-                                            } else if (targetCol == 2 && !blackKingMoved && !blackRookLeftMoved) {
-                                                // Long castling (e8 → c8 with rook a8 → d8)
-                                                newBoard[0][2] = "♚"
-                                                newBoard[0][3] = "♜"
-                                                newBoard[0][4] = null
-                                                newBoard[0][0] = null
-                                            }
-                                        }
-
-                                        // Update board and state
-                                        board.value = newBoard
-                                        selectedSquare = null
-                                        isWhiteTurn = !isWhiteTurn
-                                        if (whiteKingMoved || whiteRookLeftMoved) {
-                                            return@Square
-                                        }
-
-                                        // Exit early, no need for normal move
-                                    }
-
-
-                                    // 🟢 Pawn Promotion Rule
-                                    if (movingPiece == "♙" && targetRow == 0) {
-                                        // White pawn reached last row → promote to Queen
-                                        newBoard[targetRow][targetCol] = "♕"
-                                    }
-                                    if (movingPiece == "♟" && targetRow == 7) {
-                                        // Black pawn reached last row → promote to Queen
-                                        newBoard[targetRow][targetCol] = "♛"
-                                    }
-
-                                    // Update board so UI reflects the change
-                                    board.value = newBoard
-
-                                    // Clear selection (turn completed)
-                                    selectedSquare = null
-
-                                    // Switch turns
-                                    isWhiteTurn = !isWhiteTurn
-
-                                    // ✅ Re-check king status after the move
-                                    whiteInCheck = isKingInCheck(true, board.value)
-                                    blackInCheck = isKingInCheck(false, board.value)
-                                    whiteCheckmate = isCheckmate(true, board.value)
-                                    blackCheckmate = isCheckmate(false, board.value)
-
-                                } else {
-                                    // Invalid move → deselect
-                                    selectedSquare = null
+                                if (piece != null) {
+                                    Text(
+                                        text = piece,
+                                        fontSize = (sqSize.value * 0.62f).sp,
+                                        textAlign = TextAlign.Center,
+                                        lineHeight = (sqSize.value * 0.7f).sp
+                                    )
                                 }
-
                             }
                         }
-
                     }
                 }
             }
         }
+
+        Spacer(Modifier.height(6.dp))
+
+        // ── White player bar ─────────────────────────────────────────────────
+        PlayerBar(
+            label    = "White",
+            captured = capturedByBlack,
+            isActive = isWhiteTurn && !whiteCheckmate && !blackCheckmate,
+            inCheck  = whiteInCheck,
+            isWhite  = true
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        // ── Status + controls ────────────────────────────────────────────────
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(PanelBg)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            val (statusText, statusColor) = when {
+                whiteCheckmate -> "Checkmate — Black wins!" to Color(0xFFFF6B6B)
+                blackCheckmate -> "Checkmate — White wins!" to Color(0xFFFF6B6B)
+                whiteInCheck   -> "White King is in Check!" to Color(0xFFFFD700)
+                blackInCheck   -> "Black King is in Check!" to Color(0xFFFFD700)
+                isWhiteTurn    -> "White's turn"            to TextPrimary
+                else           -> "Black's turn"            to TextPrimary
+            }
+
+            Text(statusText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                color = statusColor)
+
+            Spacer(Modifier.height(12.dp))
+
+            Button(
+                onClick = { restart() },
+                colors  = ButtonDefaults.buttonColors(
+                    containerColor = AccentGold,
+                    contentColor   = Color(0xFF1A1A1A)
+                ),
+                shape  = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth(0.55f).height(42.dp)
+            ) {
+                Text("New Game", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
+        }
     }
+}
+
+// ── Player bar ───────────────────────────────────────────────────────────────
+@Composable
+fun PlayerBar(
+    label: String,
+    captured: List<String>,
+    isActive: Boolean,
+    inCheck: Boolean,
+    isWhite: Boolean
+) {
+    val borderColor = when {
+        inCheck  -> Color(0xFFFF4444)
+        isActive -> AccentGold
+        else     -> Color.Transparent
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp)
+            .background(PanelBg, RoundedCornerShape(8.dp))
+            .border(2.dp, borderColor, RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(16.dp)
+                .clip(CircleShape)
+                .background(if (isWhite) Color.White else Color(0xFF1A1A1A))
+                .border(1.5.dp, Color(0xFF888888), CircleShape)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            label,
+            color      = if (isActive) AccentGold else TextPrimary,
+            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+            fontSize   = 14.sp
+        )
+        if (isActive) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(AccentGold)
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Text(captured.joinToString(""), fontSize = 13.sp, color = TextPrimary)
+    }
+}
+
+// ── Board initialisation ─────────────────────────────────────────────────────
+fun initialBoard(): Array<Array<String?>> = arrayOf(
+    arrayOf("♜","♞","♝","♛","♚","♝","♞","♜"),
+    arrayOf("♟","♟","♟","♟","♟","♟","♟","♟"),
+    arrayOfNulls(8), arrayOfNulls(8), arrayOfNulls(8), arrayOfNulls(8),
+    arrayOf("♙","♙","♙","♙","♙","♙","♙","♙"),
+    arrayOf("♖","♘","♗","♕","♔","♗","♘","♖")
+)
+
+// ── Move validation ──────────────────────────────────────────────────────────
+fun isValidMove(
+    piece: String, startRow: Int, startCol: Int,
+    endRow: Int, endCol: Int, board: Array<Array<String?>>
+): Boolean = when (piece) {
+    "♙","♟" -> isValidPawnMove(piece, startRow, startCol, endRow, endCol, board)
+    "♘","♞" -> isValidKnightMove(piece, startRow, startCol, endRow, endCol, board)
+    "♖","♜" -> isValidRookMove(piece, startRow, startCol, endRow, endCol, board)
+    "♗","♝" -> isValidBishopMove(piece, startRow, startCol, endRow, endCol, board)
+    "♕","♛" -> isValidQueenMove(piece, startRow, startCol, endRow, endCol, board)
+    "♔","♚" -> isValidKingMove(piece, startRow, startCol, endRow, endCol, board)
+    else    -> false
+}
+
+fun isValidPawnMove(
+    piece: String, fromRow: Int, fromCol: Int,
+    toRow: Int, toCol: Int, board: Array<Array<String?>>
+): Boolean {
+    val dir = if (piece == "♙") -1 else 1
+    if (fromCol == toCol && toRow == fromRow + dir && board[toRow][toCol] == null) return true
+    if (fromCol == toCol &&
+        ((piece == "♙" && fromRow == 6) || (piece == "♟" && fromRow == 1)) &&
+        toRow == fromRow + 2 * dir &&
+        board[fromRow + dir][toCol] == null && board[toRow][toCol] == null) return true
+    if (kotlin.math.abs(toCol - fromCol) == 1 &&
+        toRow == fromRow + dir && board[toRow][toCol] != null) return true
+    return false
+}
+
+fun isValidRookMove(
+    piece: String, fromRow: Int, fromCol: Int,
+    toRow: Int, toCol: Int, board: Array<Array<String?>>
+): Boolean {
+    if (fromRow != toRow && fromCol != toCol) return false
+    if (fromRow == toRow) {
+        var c = fromCol + if (toCol > fromCol) 1 else -1
+        while (c != toCol) { if (board[fromRow][c] != null) return false; c += if (toCol > fromCol) 1 else -1 }
+    } else {
+        var r = fromRow + if (toRow > fromRow) 1 else -1
+        while (r != toRow) { if (board[r][fromCol] != null) return false; r += if (toRow > fromRow) 1 else -1 }
+    }
+    val target = board[toRow][toCol]
+    if (target != null) {
+        val isWhite = piece in listOf("♙","♖","♘","♗","♕","♔")
+        if (isWhite == (target in listOf("♙","♖","♘","♗","♕","♔"))) return false
+    }
+    return true
+}
+
+fun isValidKnightMove(
+    piece: String, fromRow: Int, fromCol: Int,
+    toRow: Int, toCol: Int, board: Array<Array<String?>>
+): Boolean {
+    val rd = kotlin.math.abs(toRow - fromRow); val cd = kotlin.math.abs(toCol - fromCol)
+    if (!((rd == 2 && cd == 1) || (rd == 1 && cd == 2))) return false
+    val target = board[toRow][toCol]
+    if (target != null) {
+        val isWhite = piece in listOf("♙","♖","♘","♗","♕","♔")
+        if (isWhite == (target in listOf("♙","♖","♘","♗","♕","♔"))) return false
+    }
+    return true
+}
+
+fun isValidBishopMove(
+    piece: String, fromRow: Int, fromCol: Int,
+    toRow: Int, toCol: Int, board: Array<Array<String?>>
+): Boolean {
+    val rd = kotlin.math.abs(toRow - fromRow); val cd = kotlin.math.abs(toCol - fromCol)
+    if (rd == 0 || rd != cd) return false
+    val rs = if (toRow > fromRow) 1 else -1; val cs = if (toCol > fromCol) 1 else -1
+    var r = fromRow + rs; var c = fromCol + cs
+    while (r != toRow) { if (board[r][c] != null) return false; r += rs; c += cs }
+    val target = board[toRow][toCol]
+    if (target != null) {
+        val isWhite = piece in listOf("♙","♖","♘","♗","♕","♔")
+        if (isWhite == (target in listOf("♙","♖","♘","♗","♕","♔"))) return false
+    }
+    return true
+}
+
+fun isValidQueenMove(
+    piece: String, fromRow: Int, fromCol: Int,
+    toRow: Int, toCol: Int, board: Array<Array<String?>>
+): Boolean =
+    isValidRookMove(piece, fromRow, fromCol, toRow, toCol, board) ||
+    isValidBishopMove(piece, fromRow, fromCol, toRow, toCol, board)
+
+fun isValidKingMove(
+    piece: String, fromRow: Int, fromCol: Int,
+    toRow: Int, toCol: Int, board: Array<Array<String?>>
+): Boolean {
+    if (kotlin.math.abs(toRow - fromRow) > 1 || kotlin.math.abs(toCol - fromCol) > 1) return false
+    val target = board[toRow][toCol]
+    if (target != null) {
+        val isWhite = piece in listOf("♙","♖","♘","♗","♕","♔")
+        if (isWhite == (target in listOf("♙","♖","♘","♗","♕","♔"))) return false
+    }
+    return true
+}
+
+// ── Check / checkmate ────────────────────────────────────────────────────────
+fun isKingInCheck(isWhiteKing: Boolean, board: Array<Array<String?>>): Boolean {
+    val king = if (isWhiteKing) "♔" else "♚"
+    var kr = -1; var kc = -1
+    outer@ for (r in 0..7) for (c in 0..7) if (board[r][c] == king) { kr = r; kc = c; break@outer }
+    if (kr == -1) return false
+    for (r in 0..7) for (c in 0..7) {
+        val p = board[r][c] ?: continue
+        val isWhitePiece = p in listOf("♙","♖","♘","♗","♕","♔")
+        if (isWhitePiece == isWhiteKing) continue
+        if (isValidMove(p, r, c, kr, kc, board)) return true
+    }
+    return false
+}
+
+fun isCheckmate(isWhiteTurn: Boolean, board: Array<Array<String?>>): Boolean {
+    if (!isKingInCheck(isWhiteTurn, board)) return false
+    for (r in 0..7) for (c in 0..7) {
+        val p = board[r][c] ?: continue
+        val isWhitePiece = p in listOf("♙","♖","♘","♗","♕","♔")
+        if (isWhitePiece != isWhiteTurn) continue
+        for (tr in 0..7) for (tc in 0..7) {
+            if (!isValidMove(p, r, c, tr, tc, board)) continue
+            val nb = board.map { it.copyOf() }.toTypedArray()
+            nb[tr][tc] = p; nb[r][c] = null
+            if (!isKingInCheck(isWhiteTurn, nb)) return false
+        }
+    }
+    return true
 }
